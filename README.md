@@ -9,8 +9,9 @@ The pieces:
 
 1. A pre-LN transformer block (causal attention, MLP, LayerNorm), written out op by op so every kernel shows
    up in `torch.profiler`. The top kernels by GPU time are in [results/profile_before.md](results/profile_before.md).
-2. SGEMM in four steps (naive, coalesced, shared memory tiling, 2D register tiling), where each step fixes the
-   main bottleneck of the one before it. All four are benchmarked against cuBLAS (`torch.matmul`).
+2. SGEMM in five steps (naive, coalesced, shared memory tiling, 2D register tiling, then float4 loads + warp
+   tiling + double buffering), where each step fixes the main bottleneck of the one before it. All five are
+   benchmarked against cuBLAS (`torch.matmul`).
 3. A fused kernel chosen from the profile. In eager PyTorch the attention scores go through `* scale`,
    `masked_fill` and `softmax`, which is three full passes over a (B, H, S, S) tensor, while LayerNorm only
    touches (B, S, D). The profile put the softmax chain at 12% of GPU time and LayerNorm at 1.8%, so I fused
@@ -18,6 +19,8 @@ The pieces:
 4. The fused kernel swapped back into the block and profiled again. The end to end speedup is in
    [results/profile_after.md](results/profile_after.md).
 5. Nsight Compute on the SGEMM kernels. It worked on Colab, and the numbers are below.
+6. The fused softmax compared against `torch.compile` of the same eager function (Inductor generates a Triton
+   kernel for it) and against a Triton kernel I wrote, at the block's shape.
 
 [NOTES.md](NOTES.md) explains why each version is faster than the one before.
 
@@ -97,19 +100,22 @@ SGEMM at N = 2048 (`bench/ncu_target.py`), full output in `results/ncu_sgemm.log
 
 ```
 csrc/
-  sgemm.cu          4 SGEMM kernels + launcher
+  sgemm.cu          5 SGEMM kernels + launcher
   softmax.cu        fused scale + causal mask + softmax (warp-per-row and block-per-row versions)
   bindings.cpp      pybind11 module
 gpu_kernels/
   __init__.py       JIT build with torch.utils.cpp_extension.load, Python wrappers
   model.py          the transformer block, with a flag to use the fused softmax
+  triton_softmax.py the same fused softmax in Triton
 bench/
   common.py         CUDA event timer (10 warmup, median of 50), env info
   bench_sgemm.py    -> results/sgemm.json
   bench_softmax.py  -> results/softmax.json
+  bench_softmax_compare.py  fused CUDA vs torch.compile vs Triton -> results/softmax_compare.json
   profile_block.py  -> results/profile_before.md, profile_after.md, block.json
   run_ncu.py        Nsight Compute on SGEMM -> results/ncu_sgemm.json + .log
 tests/              pytest, correctness vs PyTorch
+results/            first T4 run; results/run2/ is the second run (SGEMM 5, torch.compile, Triton)
 scripts/make_report.py   results/*.json -> the Results section above
 run_in_colab.ipynb
 ```
@@ -125,12 +131,14 @@ pip install ninja pytest
 python -m pytest tests
 python -m bench.bench_sgemm
 python -m bench.bench_softmax
+python -m bench.bench_softmax_compare
 python -m bench.profile_block
 python -m bench.run_ncu
 python scripts/make_report.py
 ```
 
 The first import compiles the extension into `.build/` (a minute or two), later runs reuse it.
+Results go to `results/` unless `RESULTS_DIR` is set (the notebook sets it to `results/run2`).
 
 ## How things are measured
 
@@ -145,5 +153,7 @@ The first import compiles the extension into `.build/` (a minute or two), later 
 ## Limitations
 
 - The fused softmax is forward only (inference). Training would need a backward kernel too.
-- The SGEMM kernels use scalar loads with bounds checks so they work for any shape. Vectorized
-  `float4` loads, double buffering and warp tiling would close more of the gap to cuBLAS.
+- SGEMM 5 only uses `float4` loads when K (for A) and N (for B and C) are multiples of 4 and the pointers are
+  16 byte aligned. Otherwise it falls back to scalar loads, which is correct but slower.
+- The T4 (sm_75) has no `cp.async`, so the double buffering goes through registers. On Ampere and later the
+  copy to shared memory could skip registers entirely.
