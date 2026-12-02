@@ -1,24 +1,25 @@
 # gpu-kernels
 
-Profiling a small transformer block on a GPU, finding where the time goes, and writing CUDA kernels to fix it.
+I profiled a small transformer block, found the ops that were wasting GPU time, and wrote CUDA kernels to fix them.
 
-Everything here runs on a free Google Colab T4. I don't have an NVIDIA GPU locally, so the whole workflow
-is one notebook: clone, build, test, benchmark, profile, zip the results.
+I don't have an NVIDIA GPU, so all of this runs on a free Google Colab T4. One notebook clones the repo,
+builds the kernels, runs the tests and benchmarks, profiles the block and zips up the results.
 
-What's in it:
+The pieces:
 
-- **Profile first.** A pre-LN transformer block (causal attention + MLP + LayerNorm) written out op by op,
-  profiled with `torch.profiler`. Top kernels by GPU time go to [results/profile_before.md](results/profile_before.md).
-- **SGEMM in four steps**, each fixing the main bottleneck of the previous one: naive, coalesced,
-  shared memory tiling, 2D register tiling. Benchmarked against cuBLAS (`torch.matmul`).
-- **A fused kernel picked from the profile.** In eager PyTorch the attention scores go through
-  `* scale`, `masked_fill` and `softmax`, three full passes over a (B, H, S, S) tensor. LayerNorm only
-  touches (B, S, D). `profile_before.md` compares the GPU time of the two paths and the bigger one
-  (the softmax chain) is what I fused into a single kernel.
-- **Swap it back in and profile again**: [results/profile_after.md](results/profile_after.md) has the end to end speedup.
-- **Nsight Compute** on the SGEMM kernels, if Colab allows it (see below).
+1. A pre-LN transformer block (causal attention, MLP, LayerNorm), written out op by op so every kernel shows
+   up in `torch.profiler`. The top kernels by GPU time are in [results/profile_before.md](results/profile_before.md).
+2. SGEMM in four steps (naive, coalesced, shared memory tiling, 2D register tiling), where each step fixes the
+   main bottleneck of the one before it. All four are benchmarked against cuBLAS (`torch.matmul`).
+3. A fused kernel chosen from the profile. In eager PyTorch the attention scores go through `* scale`,
+   `masked_fill` and `softmax`, which is three full passes over a (B, H, S, S) tensor, while LayerNorm only
+   touches (B, S, D). The profile put the softmax chain at 12% of GPU time and LayerNorm at 1.8%, so I fused
+   the softmax chain into one kernel.
+4. The fused kernel swapped back into the block and profiled again. The end to end speedup is in
+   [results/profile_after.md](results/profile_after.md).
+5. Nsight Compute on the SGEMM kernels. It worked on Colab, and the numbers are below.
 
-[NOTES.md](NOTES.md) explains why each optimization is faster.
+[NOTES.md](NOTES.md) explains why each version is faster than the one before.
 
 ## Results
 
@@ -76,14 +77,11 @@ batch 8, seq 512, d_model 512, 8 heads, fp32 forward. Profiles: [before](results
 
 Max abs difference between the two outputs: 6.6e-07.
 
-The fused kernel cuts the softmax path from 1.80 ms to 0.49 ms per forward (scale + masked_fill + softmax
-was 12% of GPU time). The rest of the block is dominated by cuBLAS GEMMs (76%), so the end to end gain is
-about 11%. Note: the GEMM totals in the two profiler runs differ (11.5 vs 8.4 ms) because the T4 changes
-clocks between runs, so use the CUDA event timings above for the speedup, not the profiler totals.
+The fused kernel cuts the softmax path from 1.80 ms to 0.49 ms per forward (scale + masked_fill + softmax was 12% of GPU time). The rest of the block is mostly cuBLAS GEMMs (76%), so the end to end gain is about 11%. The GEMM totals in the two profiler runs differ because the T4 changes clocks between runs, so I use the CUDA event timings above for the speedup, not the profiler totals.
 
 ### Nsight Compute
 
-ncu worked on Colab (it is in `/usr/local/cuda/bin/ncu` and the counters were not blocked).
+ncu worked on Colab (`/usr/local/cuda/bin/ncu`, the counters were not blocked).
 SGEMM at N = 2048 (`bench/ncu_target.py`), full output in `results/ncu_sgemm.log`:
 
 | kernel | SM throughput % | memory throughput % | DRAM throughput % | regs / thread | achieved occupancy % |

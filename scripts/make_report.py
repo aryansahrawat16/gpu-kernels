@@ -43,7 +43,10 @@ def softmax_section(d):
     out = ["### Fused scale + causal mask + softmax", "",
            "Causal: fused kernel vs eager `x * scale -> masked_fill -> softmax` (what the block runs).  ",
            "Plain: fused kernel vs one `torch.softmax` call, same work, so no fusion advantage.  ",
-           "GB/s = one read + one write of the tensor / time (T4 peak is 320 GB/s).", "",
+           "GB/s = one read + one write of the tensor / time (T4 peak is 320 GB/s).  ",
+           "The win comes from fusion and skipping the masked half. On plain softmax the kernel only matches "
+           "PyTorch up to 2048 columns and is slower on 4096-wide rows, where it falls back to the block-per-row "
+           "path that reads each row twice.", "",
            "| shape (BH, S, S) | eager causal ms | fused causal ms | speedup | torch.softmax ms | fused plain ms | fused plain GB/s | speedup |",
            "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for r in d["results"]:
@@ -56,13 +59,24 @@ def softmax_section(d):
 
 def block_section(d):
     c = d["config"]
+    b, a = d["before"], d["after"]
+    sm_keys = ("scale (mul)", "masked_fill", "softmax", "fused softmax (ours)")
+    sm_before = sum(b["categories"].get(k, 0) for k in sm_keys)
+    sm_after = sum(a["categories"].get(k, 0) for k in sm_keys)
+    pct_before = 100 * sm_before / b["gpu_ms_per_forward"]
+    gemm_pct = 100 * b["categories"].get("GEMM (cuBLAS)", 0) / b["gpu_ms_per_forward"]
     return ["### Transformer block, end to end", "",
             f"batch {c['batch']}, seq {c['seq']}, d_model {c['d_model']}, {c['n_heads']} heads, fp32 forward. "
             f"Profiles: [before](results/profile_before.md), [after](results/profile_after.md).", "",
             "| version | ms / forward | speedup |", "|---|---:|---:|",
             f"| eager PyTorch | {d['eager_ms']:.3f} | 1.00x |",
             f"| fused softmax | {d['fused_ms']:.3f} | **{d['speedup']:.2f}x** |", "",
-            f"Max abs difference between the two outputs: {d['max_abs_err']:.1e}."]
+            f"Max abs difference between the two outputs: {d['max_abs_err']:.1e}.", "",
+            f"The fused kernel cuts the softmax path from {sm_before:.2f} ms to {sm_after:.2f} ms per forward "
+            f"(scale + masked_fill + softmax was {pct_before:.0f}% of GPU time). The rest of the block is mostly "
+            f"cuBLAS GEMMs ({gemm_pct:.0f}%), so the end to end gain is about {100 * (d['speedup'] - 1):.0f}%. "
+            "The GEMM totals in the two profiler runs differ because the T4 changes clocks between runs, so I use "
+            "the CUDA event timings above for the speedup, not the profiler totals."]
 
 
 def ncu_section(d):
@@ -73,7 +87,8 @@ def ncu_section(d):
         return out + [f"Did not work on Colab: {d['message']}. "
                       "So the SGEMM analysis above relies on the CUDA event timings instead of hardware counters. "
                       "Raw output is in `results/ncu_sgemm.log`."]
-    out += ["ncu worked on Colab. SGEMM at N = 2048 (`bench/ncu_target.py`):", "",
+    out += [f"ncu worked on Colab (`{d['ncu']}`, the counters were not blocked).",
+            "SGEMM at N = 2048 (`bench/ncu_target.py`), full output in `results/ncu_sgemm.log`:", "",
             "| kernel | SM throughput % | memory throughput % | DRAM throughput % | regs / thread | achieved occupancy % |",
             "|---|---:|---:|---:|---:|---:|"]
     for k in ["naive", "coalesced", "smem", "regtile", "cublas"]:
