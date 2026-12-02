@@ -98,8 +98,8 @@ def compare_section(d):
     labels = {"eager": "eager PyTorch (mul, masked_fill, softmax)", "compile": "torch.compile (Inductor, Triton)",
               "triton": "Triton, hand written", "cuda": "fused CUDA kernel (ours)"}
     out = [f"### Fused softmax vs torch.compile vs Triton ({shape}, the block's shape)", "",
-           f"Same causal scale + mask + softmax in all four. Second run ({d['env']['date']}, "
-           f"`results/run2/softmax_compare.json`).", "",
+           f"All four compute the same causal scale + mask + softmax. These numbers are from the second run "
+           f"({d['env']['date']}, `results/run2/softmax_compare.json`).", "",
            "| version | ms | GB/s | vs eager | CUDA kernel is faster by | GPU kernels launched |",
            "|---|---:|---:|---:|---:|---|"]
     for k in ("eager", "compile", "triton", "cuda"):

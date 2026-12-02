@@ -76,7 +76,7 @@ The win comes from fusion and skipping the masked half. On plain softmax the ker
 
 ### Fused softmax vs torch.compile vs Triton (64x512x512, the block's shape)
 
-Same causal scale + mask + softmax in all four. Second run (2026-12-02 17:42 UTC, `results/run2/softmax_compare.json`).
+All four compute the same causal scale + mask + softmax. These numbers are from the second run (2026-12-02 17:42 UTC, `results/run2/softmax_compare.json`).
 
 | version | ms | GB/s | vs eager | CUDA kernel is faster by | GPU kernels launched |
 |---|---:|---:|---:|---:|---|

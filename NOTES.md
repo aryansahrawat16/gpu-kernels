@@ -53,36 +53,40 @@ throughput in ncu. Mine hits 58%. Step 5 does all three.
 
 ## 5. float4 loads, warp tiling, double buffering
 
-Same 128x128x8 block tile and 8x8 outputs per thread as step 4, so the reuse per load doesn't change. What
-changes is how many instructions it takes to feed the FMAs, and whether the warps sit idle between tiles.
-Result: 3786 GFLOP/s at N=4096, 94% of cuBLAS (99% at N=2048), up from 64-73% for step 4. ncu has it at 78%
-SM throughput vs 58% for step 4 and 95% for cuBLAS.
+This keeps step 4's 128x128x8 block tile and 8x8 outputs per thread, so each load gets reused the same
+amount. The changes cut the number of instructions it takes to feed the FMAs and stop the warps from sitting
+idle between tiles. It gets 3786 GFLOP/s at N=4096, which is 94% of cuBLAS (99% at N=2048), up from 64-73% for
+step 4. ncu puts it at 78% SM throughput, against 58% for step 4 and 95% for cuBLAS.
 
-**Vectorized loads.** A `float4` load moves 16 bytes in one instruction instead of four. Same bytes, a quarter
-of the load instructions, and those instructions were a big share of what step 4's SMs were busy with besides
-FMAs. Every copy in the kernel uses them: global to registers, registers to shared memory for B, shared memory
-fragments to registers, and the final stores to C. The catch is alignment. A `float4` has to sit on a 16 byte
-boundary, so the kernel only uses them when the row length is a multiple of 4 and the pointer is aligned, and
-falls back to scalar loads otherwise. The tests cover both paths, including tensors that start 4 bytes into a
-buffer.
+### Vectorized loads
 
-**Warp tiling.** Step 4 laid the 256 threads out as one flat 16x16 grid. Now the 8 warps split the block tile
-4 x 2 (32x64 per warp), and inside a warp the lanes are 4 x 8, each owning two 4x4 sub-tiles. That matches how
-the hardware issues work, one warp at a time. Per k step a warp reads 32 floats of As (mostly broadcasts) and 64
-consecutive floats of Bs (no bank conflicts), and the 4x4 sub-tiles are what make the `float4` fragment reads
-possible.
+A `float4` load moves 16 bytes in one instruction instead of four. The bytes are the same but there are a
+quarter as many load instructions, and in step 4 those were a big part of what the SMs were doing besides
+FMAs. The kernel uses them for every copy: global memory to registers, registers to shared memory for B,
+shared memory fragments to registers, and the stores to C. A `float4` access has to be 16 byte aligned, so
+the kernel only uses them when the row length is a multiple of 4 and the pointer is aligned. Otherwise it
+falls back to scalar loads. The tests cover both paths, including tensors that start 4 bytes into a buffer.
 
-**Double buffering.** Step 4 did load, sync, compute, sync for every tile, so the warps waited on global
-memory with not many other warps to switch to (50% occupancy). Now there are two copies of As and Bs. Each
-thread starts loading the next tile into registers, does the 512 FMAs on the current buffer while that load is
-in flight, then writes the registers into the other buffer. That also removes one of the two syncs per tile.
-The T4 (sm_75) has no `cp.async`, so the prefetch has to go through registers. `__launch_bounds__(256, 2)`
-keeps the kernel at 128 registers (ncu confirms exactly 128) so two blocks still fit per SM, and occupancy
-stays at 46%, same as step 4 and cuBLAS.
+### Warp tiling
 
-One caveat: ncu locks the clocks, and there the kernel takes 7.4 ms vs 6.0 ms for cuBLAS at N=2048 (81%).
-With CUDA events at normal clocks it's 99%. cuBLAS is still ahead on SM throughput, so I'd trust the gap is
-somewhere between those two.
+Step 4 laid the 256 threads out as one flat 16x16 grid over the tile. Here the 8 warps split the block tile
+4 x 2, so each warp owns a 32x64 piece, and inside a warp the lanes form a 4 x 8 grid where each lane owns two
+4x4 sub-tiles. Each k step, a warp reads 32 floats of As (mostly broadcasts) and 64 consecutive floats of Bs,
+with no bank conflicts. The 4x4 sub-tiles are also what let each lane read its fragments as `float4`s.
+
+### Double buffering
+
+Step 4 did load, sync, compute, sync for every tile. At 50% occupancy there weren't many other warps to switch
+to while a load was in flight, so the SMs mostly waited. This kernel keeps two copies of As and Bs. Each thread
+starts loading the next tile into registers, does its 512 FMAs on the current buffer while that load is in
+flight, and then writes the registers into the other buffer. That also drops one of the two syncs per tile.
+The T4 is sm_75 and has no `cp.async`, so the prefetch has to go through registers. `__launch_bounds__(256, 2)`
+caps the kernel at 128 registers (ncu shows exactly 128), so two blocks still fit per SM and occupancy stays at
+46%, the same as step 4 and cuBLAS.
+
+ncu locks the clocks, and under ncu the kernel takes 7.4 ms vs 6.0 ms for cuBLAS at N=2048, which is 81%. With
+CUDA events at normal clocks it's 99%. cuBLAS still has higher SM throughput, so the real gap is probably
+somewhere between those two numbers.
 
 ## Occupancy
 
@@ -117,15 +121,15 @@ there's nothing to fuse away. The whole speedup comes from removing the extra pa
 ## Fused kernel vs torch.compile and Triton
 
 At the block's shape (64x512x512) the fused CUDA kernel takes 0.506 ms, my Triton kernel 0.539 ms, and
-`torch.compile` of the eager function 0.685 ms (eager is 2.278 ms). Inductor does fuse the mul, masked_fill
-and softmax into one Triton kernel, so it gets the main win too (3.3x over eager). The difference is that it
-loads the whole row and then applies the mask, because masked_fill is just an op on values that are already
-loaded. Our CUDA and Triton kernels know the mask is causal, so they never load the upper triangle, which is
-about half of every score tensor. Counting real bytes, Inductor moves 134 MB in 0.685 ms and the CUDA kernel
-about 101 MB in 0.506 ms, and both come out right around 200 GB/s. So the 1.35x is almost exactly the bytes
-we skip. The hand written Triton kernel skips them too and lands within 6% of the CUDA one. The remaining gap
-is probably launch shape: Triton runs one row per program with 2 warps, the CUDA kernel runs one warp per row
-with 4 rows per block and keeps the whole row in registers.
+`torch.compile` of the eager function 0.685 ms (eager is 2.278 ms). Inductor fuses the mul, masked_fill and
+softmax into one Triton kernel, so it gets most of the win too (3.3x over eager). But it loads the whole row
+first and applies the mask afterwards, since to Inductor masked_fill is just another op on values it has
+already loaded. My CUDA and Triton kernels know the mask is causal, so they never load the upper triangle,
+which is about half of every score tensor. Inductor moves 134 MB in 0.685 ms and the CUDA kernel about 101 MB
+in 0.506 ms. Both of those work out to roughly 200 GB/s, so the 1.35x gap comes almost entirely from the bytes
+my kernel skips. My Triton kernel skips them too and ends up within 6% of the CUDA one. I think the rest of
+that gap is the launch shape. The Triton kernel runs one row per program with 2 warps, while the CUDA kernel
+runs one warp per row, 4 rows per block, and keeps the whole row in registers.
 
 ## Profiling workflow
 
