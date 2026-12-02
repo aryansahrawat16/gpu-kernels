@@ -8,7 +8,7 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 _ext = None
 
-SGEMM_KERNELS = {"naive": 0, "coalesced": 1, "smem": 2, "regtile": 3}
+SGEMM_KERNELS = {"naive": 0, "coalesced": 1, "smem": 2, "regtile": 3, "warptile": 4}
 
 
 def ext():
