@@ -83,10 +83,19 @@ def softmax_section(d):
     return out
 
 
+def short_kernel(name):
+    """'void ns::foo_kernel<16>(float const*, ...)' -> 'foo_kernel'"""
+    name = name.replace("(anonymous namespace)", "anon")
+    if name.startswith("void "):
+        name = name[5:]
+    name = name.split("(")[0].split("<")[0].strip()
+    return name.split("::")[-1]
+
+
 def compare_section(d):
     r = d["results"]
     shape = "x".join(map(str, d["shape"]))
-    labels = {"eager": "eager PyTorch (3 kernels)", "compile": "torch.compile (Inductor, Triton)",
+    labels = {"eager": "eager PyTorch (mul, masked_fill, softmax)", "compile": "torch.compile (Inductor, Triton)",
               "triton": "Triton, hand written", "cuda": "fused CUDA kernel (ours)"}
     out = [f"### Fused softmax vs torch.compile vs Triton ({shape}, the block's shape)", "",
            f"Same causal scale + mask + softmax in all four. Second run ({d['env']['date']}, "
@@ -96,7 +105,7 @@ def compare_section(d):
     for k in ("eager", "compile", "triton", "cuda"):
         v = r[k]
         ours = v["ms"] / r["cuda"]["ms"]
-        kern = ", ".join(f"`{n[:60]}`" for n in v["kernels"])
+        kern = ", ".join(f"`{short_kernel(n)}`" for n in v["kernels"])
         out.append(f"| {labels[k]} | {v['ms']:.3f} | {v['gbs']:.0f} | {v['speedup_vs_eager']:.2f}x | "
                    f"{ours:.2f}x | {kern} |")
     return out

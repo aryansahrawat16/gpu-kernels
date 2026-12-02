@@ -28,8 +28,9 @@ The pieces:
 
 <!-- RESULTS:START -->
 All numbers from a **Tesla T4** on Google Colab, torch 2.14.1+cu130, CUDA 13.0, driver 580.82.07, 2026-12-02 17:03 UTC. Timing: CUDA events, 10 warmup runs, median of 50.
+Rows in **bold** and the torch.compile / Triton table come from a second run on a **Tesla T4**, torch 2.14.1+cu130, CUDA 13.0, 2026-12-02 17:42 UTC (`results/run2/`, which also has a full re-run of everything else).
 
-**Tests:** 74/74 passed (`pytest tests/` on the same GPU).
+**Tests:** 118/118 passed (`pytest tests/` on the same GPU).
 
 ### SGEMM (fp32, square N x N)
 
@@ -41,6 +42,7 @@ GFLOP/s and % of cuBLAS at N = 4096:
 | 2. coalesced | 253.31 | 543 | 13.0% |
 | 3. shared mem tiling | 168.11 | 818 | 19.6% |
 | 4. 2D register tiling | 50.79 | 2706 | 64.8% |
+| **5. float4 + warp tiling + double buffering** | 36.30 | 3786 | 93.8% |
 | cuBLAS (torch.matmul) | 32.89 | 4179 | 100.0% |
 
 GFLOP/s at every size:
@@ -51,7 +53,10 @@ GFLOP/s at every size:
 | 2. coalesced | 790 (28%) | 638 (12%) | 584 (14%) | 543 (13%) |
 | 3. shared mem tiling | 898 (32%) | 915 (17%) | 892 (22%) | 818 (20%) |
 | 4. 2D register tiling | 1250 (44%) | 2931 (55%) | 3009 (73%) | 2706 (65%) |
+| **5. float4 + warp tiling + double buffering** | 2092 (117%) | 4250 (73%) | 4070 (99%) | 3786 (94%) |
 | cuBLAS (torch.matmul) | 2832 (100%) | 5296 (100%) | 4102 (100%) | 4179 (100%) |
+
+Row 5 is from a second run (2026-12-02 17:42 UTC, `results/run2/`). Its % is against cuBLAS from that same run, which took 34.06 ms at N=4096 (first run: 32.89 ms). Kernel 4 got 63.7% of cuBLAS at N=4096 in that run vs 64.8% in the first, so the two runs are comparable. All of run 2's numbers are in `results/run2/sgemm.json`.
 
 ### Fused scale + causal mask + softmax
 
@@ -68,6 +73,17 @@ The win comes from fusion and skipping the masked half. On plain softmax the ker
 | 64x1024x1024 | 9.582 | 2.009 | **4.77x** | 2.472 | 2.420 | 222 | 1.02x |
 | 16x2048x2048 | 9.597 | 1.826 | **5.25x** | 2.486 | 2.556 | 210 | 0.97x |
 | 4x4096x4096 | 9.265 | 2.076 | **4.46x** | 2.405 | 3.007 | 179 | 0.80x |
+
+### Fused softmax vs torch.compile vs Triton (64x512x512, the block's shape)
+
+Same causal scale + mask + softmax in all four. Second run (2026-12-02 17:42 UTC, `results/run2/softmax_compare.json`).
+
+| version | ms | GB/s | vs eager | CUDA kernel is faster by | GPU kernels launched |
+|---|---:|---:|---:|---:|---|
+| eager PyTorch (mul, masked_fill, softmax) | 2.278 | 59 | 1.00x | 4.50x | `vectorized_elementwise_kernel`, `Memcpy DtoD`, `elementwise_kernel`, `softmax_warp_forward` |
+| torch.compile (Inductor, Triton) | 0.685 | 196 | 3.33x | 1.35x | `triton_per_fused__softmax_masked_fill_mul_prepare_softmax_online_0` |
+| Triton, hand written | 0.539 | 249 | 4.23x | 1.06x | `_softmax_kernel` |
+| fused CUDA kernel (ours) | 0.506 | 265 | 4.50x | 1.00x | `fused_softmax_warp_kernel` |
 
 ### Transformer block, end to end
 
@@ -93,7 +109,10 @@ SGEMM at N = 2048 (`bench/ncu_target.py`), full output in `results/ncu_sgemm.log
 | 2. coalesced | 85.74 | 85.74 | 9.83 | 52.0 | 98.62 |
 | 3. shared mem tiling | 75.28 | 75.28 | 12.36 | 42.0 | 99.99 |
 | 4. 2D register tiling | 57.98 | 57.98 | 5.78 | 106.0 | 46.79 |
+| **5. float4 + warp tiling + double buffering** | 77.95 | 37.74 | 7.77 | 128.0 | 46.42 |
 | cuBLAS (torch.matmul) | 95.36 | 43.02 | 16.75 | 122.0 | 47.89 |
+
+Row 5 is from the second run (`results/run2/ncu_sgemm.json`, full output in `results/run2/ncu_sgemm.log`). cuBLAS in that run: 95.38% SM throughput, 47.89% achieved occupancy.
 <!-- RESULTS:END -->
 
 ## Layout
