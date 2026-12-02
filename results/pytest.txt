@@ -1,0 +1,4 @@
+........................................................................ [ 97%]
+..                                                                       [100%]
+--------- generated xml file: /content/gpu-kernels/results/pytest.xml ----------
+74 passed in 7.86s

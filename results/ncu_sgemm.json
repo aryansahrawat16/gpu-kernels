@@ -1,0 +1,57 @@
+{
+  "status": "ok",
+  "ncu": "/usr/local/cuda/bin/ncu",
+  "message": "profiled 5 kernels",
+  "kernels": {
+    "naive": {
+      "kernel_name": "<unnamed>::sgemm_naive_kernel(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 49.71,
+      "dram_throughput_pct": 0.93,
+      "duration_ns": 761961952.0,
+      "sm_throughput_pct": 6.03,
+      "registers_per_thread": 52.0,
+      "theoretical_occupancy_pct": 100.0,
+      "achieved_occupancy_pct": 98.0
+    },
+    "coalesced": {
+      "kernel_name": "<unnamed>::sgemm_coalesced_kernel(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 85.74,
+      "dram_throughput_pct": 9.83,
+      "duration_ns": 53561792.0,
+      "sm_throughput_pct": 85.74,
+      "registers_per_thread": 52.0,
+      "theoretical_occupancy_pct": 100.0,
+      "achieved_occupancy_pct": 98.62
+    },
+    "smem": {
+      "kernel_name": "void <unnamed>::sgemm_smem_kernel<32>(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 75.28,
+      "dram_throughput_pct": 12.36,
+      "duration_ns": 41947296.0,
+      "sm_throughput_pct": 75.28,
+      "registers_per_thread": 42.0,
+      "theoretical_occupancy_pct": 100.0,
+      "achieved_occupancy_pct": 99.99
+    },
+    "regtile": {
+      "kernel_name": "void <unnamed>::sgemm_regtile_kernel<128, 128, 8, 8, 8>(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 57.98,
+      "dram_throughput_pct": 5.78,
+      "duration_ns": 11237120.0,
+      "sm_throughput_pct": 57.98,
+      "registers_per_thread": 106.0,
+      "theoretical_occupancy_pct": 50.0,
+      "achieved_occupancy_pct": 46.79
+    },
+    "cublas": {
+      "kernel_name": "volta_sgemm_128x64_nn",
+      "memory_throughput_pct": 43.02,
+      "dram_throughput_pct": 16.75,
+      "duration_ns": 6022848.0,
+      "sm_throughput_pct": 95.36,
+      "registers_per_thread": 122.0,
+      "theoretical_occupancy_pct": 50.0,
+      "achieved_occupancy_pct": 47.89
+    }
+  }
+}

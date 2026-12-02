@@ -23,7 +23,76 @@ What's in it:
 ## Results
 
 <!-- RESULTS:START -->
-Not run yet. Open `run_in_colab.ipynb` in Colab to produce `results/`.
+All numbers from a **Tesla T4** on Google Colab, torch 2.14.1+cu130, CUDA 13.0, driver 580.82.07, 2026-12-02 17:03 UTC. Timing: CUDA events, 10 warmup runs, median of 50.
+
+**Tests:** 74/74 passed (`pytest tests/` on the same GPU).
+
+### SGEMM (fp32, square N x N)
+
+GFLOP/s and % of cuBLAS at N = 4096:
+
+| kernel | ms | GFLOP/s | % of cuBLAS |
+|---|---:|---:|---:|
+| 1. naive | 2222.76 | 62 | 1.5% |
+| 2. coalesced | 253.31 | 543 | 13.0% |
+| 3. shared mem tiling | 168.11 | 818 | 19.6% |
+| 4. 2D register tiling | 50.79 | 2706 | 64.8% |
+| cuBLAS (torch.matmul) | 32.89 | 4179 | 100.0% |
+
+GFLOP/s at every size:
+
+| kernel | N=512 | N=1024 | N=2048 | N=4096 |
+|---|---:|---:|---:|---:|
+| 1. naive | 56 (2%) | 61 (1%) | 61 (1%) | 62 (1%) |
+| 2. coalesced | 790 (28%) | 638 (12%) | 584 (14%) | 543 (13%) |
+| 3. shared mem tiling | 898 (32%) | 915 (17%) | 892 (22%) | 818 (20%) |
+| 4. 2D register tiling | 1250 (44%) | 2931 (55%) | 3009 (73%) | 2706 (65%) |
+| cuBLAS (torch.matmul) | 2832 (100%) | 5296 (100%) | 4102 (100%) | 4179 (100%) |
+
+### Fused scale + causal mask + softmax
+
+Causal: fused kernel vs eager `x * scale -> masked_fill -> softmax` (what the block runs).  
+Plain: fused kernel vs one `torch.softmax` call, same work, so no fusion advantage.  
+GB/s = one read + one write of the tensor / time (T4 peak is 320 GB/s).  
+The win comes from fusion and skipping the masked half. On plain softmax the kernel only matches PyTorch up to 2048 columns and is slower on 4096-wide rows, where it falls back to the block-per-row path that reads each row twice.
+
+| shape (BH, S, S) | eager causal ms | fused causal ms | speedup | torch.softmax ms | fused plain ms | fused plain GB/s | speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 64x128x128 | 0.172 | 0.040 | **4.28x** | 0.047 | 0.046 | 181 | 1.03x |
+| 64x256x256 | 0.598 | 0.131 | **4.58x** | 0.155 | 0.153 | 219 | 1.01x |
+| 64x512x512 | 2.300 | 0.500 | **4.60x** | 0.600 | 0.598 | 224 | 1.00x |
+| 64x1024x1024 | 9.582 | 2.009 | **4.77x** | 2.472 | 2.420 | 222 | 1.02x |
+| 16x2048x2048 | 9.597 | 1.826 | **5.25x** | 2.486 | 2.556 | 210 | 0.97x |
+| 4x4096x4096 | 9.265 | 2.076 | **4.46x** | 2.405 | 3.007 | 179 | 0.80x |
+
+### Transformer block, end to end
+
+batch 8, seq 512, d_model 512, 8 heads, fp32 forward. Profiles: [before](results/profile_before.md), [after](results/profile_after.md).
+
+| version | ms / forward | speedup |
+|---|---:|---:|
+| eager PyTorch | 11.116 | 1.00x |
+| fused softmax | 10.012 | **1.11x** |
+
+Max abs difference between the two outputs: 6.6e-07.
+
+The fused kernel cuts the softmax path from 1.80 ms to 0.49 ms per forward (scale + masked_fill + softmax
+was 12% of GPU time). The rest of the block is dominated by cuBLAS GEMMs (76%), so the end to end gain is
+about 11%. Note: the GEMM totals in the two profiler runs differ (11.5 vs 8.4 ms) because the T4 changes
+clocks between runs, so use the CUDA event timings above for the speedup, not the profiler totals.
+
+### Nsight Compute
+
+ncu worked on Colab (it is in `/usr/local/cuda/bin/ncu` and the counters were not blocked).
+SGEMM at N = 2048 (`bench/ncu_target.py`), full output in `results/ncu_sgemm.log`:
+
+| kernel | SM throughput % | memory throughput % | DRAM throughput % | regs / thread | achieved occupancy % |
+|---|---:|---:|---:|---:|---:|
+| 1. naive | 6.03 | 49.71 | 0.93 | 52.0 | 98.0 |
+| 2. coalesced | 85.74 | 85.74 | 9.83 | 52.0 | 98.62 |
+| 3. shared mem tiling | 75.28 | 75.28 | 12.36 | 42.0 | 99.99 |
+| 4. 2D register tiling | 57.98 | 57.98 | 5.78 | 106.0 | 46.79 |
+| cuBLAS (torch.matmul) | 95.36 | 43.02 | 16.75 | 122.0 | 47.89 |
 <!-- RESULTS:END -->
 
 ## Layout

@@ -1,0 +1,45 @@
+{
+  "env": {
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "python": "3.13.16",
+    "date": "2026-12-02 17:03 UTC",
+    "driver": "580.82.07"
+  },
+  "config": {
+    "batch": 8,
+    "seq": 512,
+    "d_model": 512,
+    "n_heads": 8
+  },
+  "fused_target": "softmax",
+  "eager_ms": 11.115632057189941,
+  "fused_ms": 10.011680126190186,
+  "speedup": 1.1102664005526763,
+  "max_abs_err": 6.556510925292969e-07,
+  "before": {
+    "gpu_ms_per_forward": 15.085058199999985,
+    "categories": {
+      "GEMM (cuBLAS)": 11.487370100000001,
+      "copy / layout": 1.0321087999999916,
+      "masked_fill": 0.6433500999999981,
+      "softmax": 0.5981091000000015,
+      "scale (mul)": 0.5620519000000047,
+      "GELU": 0.2823636999999984,
+      "LayerNorm": 0.26890759999999575,
+      "add (residual / bias)": 0.21079689999999354
+    }
+  },
+  "after": {
+    "gpu_ms_per_forward": 9.9800272,
+    "categories": {
+      "GEMM (cuBLAS)": 8.4060702,
+      "fused softmax (ours)": 0.48661,
+      "copy / layout": 0.3986757000000007,
+      "GELU": 0.2817463000000009,
+      "add (residual / bias)": 0.209126700000001,
+      "LayerNorm": 0.19779829999999793
+    }
+  }
+}
