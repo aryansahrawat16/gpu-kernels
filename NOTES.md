@@ -47,9 +47,39 @@ way the 16 threads reading B in the same step hit 16 consecutive floats, which a
 conflicts and keeps the final stores to C coalesced. This is the big jump: 2706 GFLOP/s at N=4096, about
 65% of cuBLAS (73% at N=2048).
 
-What's left to cuBLAS: vectorized `float4` loads, double buffering so the next tile loads while the current
-one is being computed, and warp-level tiling. cuBLAS's kernel (`volta_sgemm_128x64_nn`) hits 95% SM
-throughput in ncu. Mine hits 58%.
+What was left to cuBLAS after this: vectorized `float4` loads, double buffering so the next tile loads while
+the current one is being computed, and warp-level tiling. cuBLAS's kernel (`volta_sgemm_128x64_nn`) hits 95% SM
+throughput in ncu. Mine hits 58%. Step 5 does all three.
+
+## 5. float4 loads, warp tiling, double buffering
+
+Same 128x128x8 block tile and 8x8 outputs per thread as step 4, so the math per load is the same. The changes
+are about issuing fewer instructions per FMA and not stalling between tiles.
+
+**Vectorized loads.** A `float4` load moves 16 bytes in one instruction instead of four. The bytes moved
+don't change, but the number of load instructions does, and in step 4 those were a big part of what the SMs
+were busy with besides FMAs. Each thread now copies exactly one `float4` of A and one of B per tile, writes B
+into shared memory as a `float4`, reads its A and B fragments back out as `float4`s, and stores C as
+`float4`s. The catch is alignment: a `float4` access has to sit on a 16 byte boundary, so the kernel only uses
+them when the row length is a multiple of 4 and the pointer is aligned, and falls back to scalar loads with
+bounds checks otherwise. The tests cover both paths, including tensors that start 4 bytes into a buffer.
+
+**Warp tiling.** In step 4 the 256 threads were laid out as one flat 16x16 grid over the block tile. Now
+there's a level in between: the 8 warps split the 128x128 tile 4 x 2, so each warp owns a 32x64 piece, and
+inside that the 32 lanes are arranged 4 x 8 with each lane owning two 4x4 sub-tiles. This matches how the
+hardware actually issues work (a warp at a time). A warp only reads its own 32 columns of As and 64 of Bs per
+k step, and 8 lanes in a row read 32 consecutive floats of Bs, so the shared memory reads are conflict free
+and the reads of A are broadcasts. The 4x4 sub-tiles are also what makes the `float4` fragment reads possible.
+
+**Double buffering.** In step 4 every tile went: load from global, sync, compute, sync. While the loads were
+in flight there was nothing for the warp to do except wait, and at 50% occupancy there aren't many other warps
+to switch to. Now there are two copies of As and Bs. At the top of each tile, each thread starts loading the
+next tile from global memory into registers, then does the math on the current buffer, and only then writes
+the registers into the other buffer. The global load latency hides behind 512 FMAs per thread. It also drops
+one of the two `__syncthreads` per tile, because the buffer being written was last read before the previous
+sync. The T4 is sm_75, so there's no `cp.async` (that's Ampere+) and the prefetch has to go through registers,
+which costs 8 extra registers per thread. `__launch_bounds__(256, 2)` keeps the kernel at 128 registers or
+fewer so two blocks still fit per SM.
 
 ## Occupancy
 
