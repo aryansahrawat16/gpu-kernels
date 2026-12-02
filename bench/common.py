@@ -1,4 +1,5 @@
 import json
+import os
 import platform
 import statistics
 import subprocess
@@ -7,7 +8,10 @@ from pathlib import Path
 
 import torch
 
-RESULTS = Path(__file__).resolve().parent.parent / "results"
+ROOT = Path(__file__).resolve().parent.parent
+# RESULTS_DIR lets a new run write next to the old results instead of over them
+# (the Colab notebook sets it to results/run2).
+RESULTS = Path(os.environ.get("RESULTS_DIR", ROOT / "results")).resolve()
 
 
 def time_ms(fn, warmup=10, iters=50):
@@ -45,7 +49,7 @@ def env_info():
 
 
 def save_json(name, data):
-    RESULTS.mkdir(exist_ok=True)
+    RESULTS.mkdir(parents=True, exist_ok=True)
     path = RESULTS / name
     path.write_text(json.dumps(data, indent=2))
-    print(f"wrote {path.relative_to(RESULTS.parent)}")
+    print(f"wrote {path}")

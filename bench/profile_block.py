@@ -117,6 +117,7 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     env = env_info()
+    RESULTS.mkdir(parents=True, exist_ok=True)
 
     model = Block(CFG["d_model"], CFG["n_heads"]).cuda().eval()
     x = torch.randn(CFG["batch"], CFG["seq"], CFG["d_model"], device="cuda")

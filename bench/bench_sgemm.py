@@ -1,4 +1,4 @@
-"""SGEMM: our four kernels vs cuBLAS (torch.matmul). Writes results/sgemm.json.
+"""SGEMM: our five kernels vs cuBLAS (torch.matmul). Writes results/sgemm.json.
 
     python -m bench.bench_sgemm
 """

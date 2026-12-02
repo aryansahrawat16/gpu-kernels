@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import sys
 
+from gpu_kernels import SGEMM_KERNELS
+
 from .common import RESULTS, save_json
 
 METRICS = {
@@ -38,7 +40,7 @@ def find_ncu():
 
 
 def label(kernel_name):
-    for k in ("naive", "coalesced", "smem", "regtile"):
+    for k in SGEMM_KERNELS:
         if f"sgemm_{k}" in kernel_name:
             return k
     return "cublas"
@@ -67,7 +69,7 @@ def parse(stdout):
 def main():
     ncu = find_ncu()
     log = RESULTS / "ncu_sgemm.log"
-    RESULTS.mkdir(exist_ok=True)
+    RESULTS.mkdir(parents=True, exist_ok=True)
     if ncu is None:
         save_json("ncu_sgemm.json", {"status": "not_found", "message": "ncu binary not found on this machine"})
         return
@@ -90,7 +92,7 @@ def main():
     elif kernels:
         status, msg = "ok", f"profiled {len(kernels)} kernels"
     else:
-        status, msg = "failed", f"ncu exited with code {code} and no metrics; see results/ncu_sgemm.log"
+        status, msg = "failed", f"ncu exited with code {code} and no metrics; see {log}"
     print(msg)
     save_json("ncu_sgemm.json", {"status": status, "ncu": ncu, "message": msg, "kernels": kernels})
 
