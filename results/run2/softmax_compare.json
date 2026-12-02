@@ -1,0 +1,58 @@
+{
+  "env": {
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "python": "3.13.16",
+    "date": "2026-12-02 17:42 UTC",
+    "driver": "580.82.07"
+  },
+  "timing": "CUDA events, 10 warmup, median of 50",
+  "shape": [
+    64,
+    512,
+    512
+  ],
+  "scale": 0.125,
+  "results": {
+    "eager": {
+      "ms": 2.2775999307632446,
+      "gbs": 58.92945735866018,
+      "max_abs_err": 0.0,
+      "kernels": [
+        "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float> >, std::array<char*, 2ul>, false>(int, at::native::AUnaryFunctor<float, float, float, at::native::binary_internal::MulFunctor<float> >, std::array<char*, 2ul>)",
+        "Memcpy DtoD (Device -> Device)",
+        "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#7}::operator()() const::{lambda(float, bool)#1}>(at::TensorIteratorBase&, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#7}::operator()() const::{lambda(float, bool)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#7}::operator()() const::{lambda(float, bool)#1}>(at::TensorIteratorBase&, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#7}::operator()() const::{lambda(float, bool)#1} const&)::{lambda(int)#1})",
+        "void (anonymous namespace)::softmax_warp_forward<float, float, float, 9, false, false, 32>(float*, float const*, int, int, int, bool const*, int, bool)"
+      ],
+      "speedup_vs_eager": 1.0
+    },
+    "compile": {
+      "ms": 0.6847359836101532,
+      "gbs": 196.0138377603,
+      "max_abs_err": 5.960464477539063e-08,
+      "kernels": [
+        "triton_per_fused__softmax_masked_fill_mul_prepare_softmax_online_0"
+      ],
+      "speedup_vs_eager": 3.3262454220019064
+    },
+    "triton": {
+      "ms": 0.5386559963226318,
+      "gbs": 249.17151004777705,
+      "max_abs_err": 5.960464477539063e-08,
+      "kernels": [
+        "_softmax_kernel"
+      ],
+      "speedup_vs_eager": 4.228301450855956
+    },
+    "cuda": {
+      "ms": 0.5064800083637238,
+      "gbs": 265.0010381132612,
+      "max_abs_err": 2.9802322387695312e-08,
+      "kernels": [
+        "void (anonymous namespace)::fused_softmax_warp_kernel<16>(float const*, float*, int, int, int, float, bool)"
+      ],
+      "speedup_vs_eager": 4.4969197069030376
+    }
+  }
+}

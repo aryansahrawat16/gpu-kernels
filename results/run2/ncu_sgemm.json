@@ -1,0 +1,67 @@
+{
+  "status": "ok",
+  "ncu": "/usr/local/cuda/bin/ncu",
+  "message": "profiled 6 kernels",
+  "kernels": {
+    "naive": {
+      "kernel_name": "<unnamed>::sgemm_naive_kernel(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 49.71,
+      "dram_throughput_pct": 0.93,
+      "duration_ns": 761959872.0,
+      "sm_throughput_pct": 6.03,
+      "registers_per_thread": 52.0,
+      "theoretical_occupancy_pct": 100.0,
+      "achieved_occupancy_pct": 98.02
+    },
+    "coalesced": {
+      "kernel_name": "<unnamed>::sgemm_coalesced_kernel(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 85.76,
+      "dram_throughput_pct": 9.82,
+      "duration_ns": 53552192.0,
+      "sm_throughput_pct": 85.76,
+      "registers_per_thread": 52.0,
+      "theoretical_occupancy_pct": 100.0,
+      "achieved_occupancy_pct": 98.62
+    },
+    "smem": {
+      "kernel_name": "void <unnamed>::sgemm_smem_kernel<32>(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 75.3,
+      "dram_throughput_pct": 12.37,
+      "duration_ns": 41953824.0,
+      "sm_throughput_pct": 75.3,
+      "registers_per_thread": 42.0,
+      "theoretical_occupancy_pct": 100.0,
+      "achieved_occupancy_pct": 99.97
+    },
+    "regtile": {
+      "kernel_name": "void <unnamed>::sgemm_regtile_kernel<128, 128, 8, 8, 8>(int, int, int, const float *, const float *, float *)",
+      "memory_throughput_pct": 57.96,
+      "dram_throughput_pct": 5.79,
+      "duration_ns": 11244832.0,
+      "sm_throughput_pct": 57.96,
+      "registers_per_thread": 106.0,
+      "theoretical_occupancy_pct": 50.0,
+      "achieved_occupancy_pct": 46.89
+    },
+    "warptile": {
+      "kernel_name": "<unnamed>::sgemm_warptile_kernel(int, int, int, const float *, const float *, float *, bool, bool, bool)",
+      "memory_throughput_pct": 37.74,
+      "dram_throughput_pct": 7.77,
+      "duration_ns": 7415104.0,
+      "sm_throughput_pct": 77.95,
+      "registers_per_thread": 128.0,
+      "theoretical_occupancy_pct": 50.0,
+      "achieved_occupancy_pct": 46.42
+    },
+    "cublas": {
+      "kernel_name": "volta_sgemm_128x64_nn",
+      "memory_throughput_pct": 43.03,
+      "dram_throughput_pct": 16.74,
+      "duration_ns": 6024608.0,
+      "sm_throughput_pct": 95.38,
+      "registers_per_thread": 122.0,
+      "theoretical_occupancy_pct": 50.0,
+      "achieved_occupancy_pct": 47.89
+    }
+  }
+}
